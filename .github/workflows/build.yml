@@ -1,0 +1,117 @@
+name: Build and Release Five21
+
+on:
+  push:
+    branches:
+      - "**"
+  release:
+    types:
+      - published
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-on-push:
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish standalone Five21.exe
+        shell: pwsh
+        run: |
+          dotnet publish Five21.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o ./publish
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Five21-win-x64
+          path: publish/Five21.exe
+          retention-days: 90
+
+  release:
+    if: github.event_name == 'release'
+    runs-on: windows-latest
+
+    steps:
+      - name: Check for existing artifact on this commit
+        id: check_artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path ./release-asset | Out-Null
+          $repo = "${{ github.repository }}"
+          $targetSha = "${{ github.sha }}"
+
+          $resp = gh api "repos/$repo/actions/artifacts?name=Five21-win-x64&per_page=100" | ConvertFrom-Json
+          $match = $resp.artifacts |
+            Where-Object { -not $_.expired -and $_.workflow_run.head_sha -eq $targetSha } |
+            Sort-Object -Property created_at -Descending |
+            Select-Object -First 1
+
+          $found = $false
+          if ($match) {
+            Write-Host "Trovato artifact #$($match.id) (run $($match.workflow_run.id)) per il commit $targetSha."
+            gh run download $match.workflow_run.id --name Five21-win-x64 --dir ./release-asset
+            if (Test-Path ./release-asset/Five21.exe) {
+              $found = $true
+            }
+          }
+
+          if ($found) {
+            "found=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            Write-Host "Nessun artifact disponibile per il commit $targetSha: eseguo nuova compilazione."
+            "found=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Checkout repository
+        if: steps.check_artifact.outputs.found != 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        if: steps.check_artifact.outputs.found != 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish standalone Five21.exe
+        if: steps.check_artifact.outputs.found != 'true'
+        shell: pwsh
+        run: |
+          dotnet publish Five21.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o ./release-asset
+
+      - name: Upload Five21.exe to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" ./release-asset/Five21.exe --clobber
