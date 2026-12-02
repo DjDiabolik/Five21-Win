@@ -70,8 +70,8 @@ jobs:
 
           $found = $false
           if ($match) {
-            Write-Host "Trovato artifact #$($match.id) (run $($match.workflow_run.id)) per il commit $targetSha."
-            gh run download $match.workflow_run.id --name Five21-win-x64 --dir ./release-asset
+            Write-Host "Trovato artifact #$($match.id) (run $($match.workflow_run.id)) per il commit ${targetSha}."
+            gh run download $($match.workflow_run.id) --name Five21-win-x64 --dir ./release-asset
             if (Test-Path ./release-asset/Five21.exe) {
               $found = $true
             }
@@ -80,7 +80,7 @@ jobs:
           if ($found) {
             "found=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           } else {
-            Write-Host "Nessun artifact disponibile per il commit $targetSha: eseguo nuova compilazione."
+            Write-Host "Nessun artifact disponibile per il commit ${targetSha}: eseguo nuova compilazione."
             "found=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           }
 
